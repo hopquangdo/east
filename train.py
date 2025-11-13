@@ -2,7 +2,10 @@ import argparse
 import logging
 import os
 import warnings
+import json
+import csv
 from copy import deepcopy
+
 
 import torch
 from torch.optim import lr_scheduler
@@ -36,7 +39,7 @@ def train(opt, model, device):
 
     # Resume
     if pretrained:
-        if ckpt["optimizer"] is not None:
+        if ckpt.get("optimizer") is not None:
             start_epoch = ckpt["epoch"] + 1
             optimizer.load_state_dict(ckpt["optimizer"])
             logging.info(f"Optimizer loaded from {opt.checkpoint}")
@@ -46,9 +49,21 @@ def train(opt, model, device):
                 )
         del ckpt
 
+    best_loss = float("inf")
+    best_model_path = os.path.join(opt.save_dir, "best_model.ckpt")
+
+    history_file = os.path.join(opt.save_dir, "loss_history.csv")
+    if start_epoch == 0:
+        with open(history_file, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["epoch", "geo_loss", "cls_loss", "total_loss"])
+
     for epoch in range(start_epoch, opt.epochs):
         model.train()
-        logging.info(("\n" + "%12s" * 4) % ("Epoch", "GPU Mem", "Geo Loss", "Dice Loss"))
+        epoch_geo_loss = 0.0
+        epoch_cls_loss = 0.0
+
+        logging.info(("\n" + "%12s" * 5) % ("Epoch", "GPU Mem", "Geo Loss", "Cls Loss", "Total Loss"))
         progress_bar = tqdm(train_loader, total=len(train_loader))
         for image, gt_score, gt_geo, ignored_map in progress_bar:
             image, gt_score, gt_geo, ignored_map = (
@@ -64,21 +79,47 @@ def train(opt, model, device):
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-            mem = f"{torch.cuda.memory_reserved() / 1E9 if torch.cuda.is_available() else 0:.3g}G"  # (GB)
+
+            epoch_geo_loss += loss_dict["geo_loss"].item()
+            epoch_cls_loss += loss_dict["cls_loss"].item()
+
+            mem = f"{torch.cuda.memory_reserved() / 1E9 if torch.cuda.is_available() else 0:.3g}G"
+            total_loss_batch = loss_dict["geo_loss"].item() + loss_dict["cls_loss"].item()
             progress_bar.set_description(
-                ("%12s" * 2 + "%12.4g" * 2)
-                % (f"{epoch + 1}/{opt.epochs}", mem, loss_dict["geo_loss"], loss_dict["cls_loss"])
+                ("%12s" * 2 + "%12.4g" * 3)
+                % (f"{epoch + 1}/{opt.epochs}", mem, loss_dict["geo_loss"], loss_dict["cls_loss"], total_loss_batch)
             )
 
+        epoch_geo_loss /= len(train_loader)
+        epoch_cls_loss /= len(train_loader)
+        total_epoch_loss = epoch_geo_loss + epoch_cls_loss
+
+
+        with open(history_file, "a", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow([epoch+1, epoch_geo_loss, epoch_cls_loss, total_epoch_loss])
+            
+        logging.info(f"Epoch {epoch+1} Average Geo Loss: {epoch_geo_loss:.4f}, Cls Loss: {epoch_cls_loss:.4f}")
+
         scheduler.step()
+
+        ckpt_path = os.path.join(opt.save_dir, f"model.ckpt")
         ckpt = {
             "epoch": epoch,
             "model": deepcopy(model).half(),
             "optimizer": optimizer.state_dict(),
+            "geo_loss": epoch_geo_loss,
+            "cls_loss": epoch_cls_loss,
         }
-        torch.save(ckpt, f"{opt.save_dir}/model.ckpt")
+        torch.save(ckpt, ckpt_path)
 
-    strip_optimizer(f"{opt.save_dir}/model.ckpt")
+        if total_epoch_loss < best_loss:
+            best_loss = total_epoch_loss
+            torch.save(ckpt, best_model_path)
+            logging.info(f"Best model updated at epoch {epoch+1}, total_loss={best_loss:.4f}")
+
+    strip_optimizer(best_model_path)
+    logging.info(f"Training finished. Best model saved at {best_model_path}")
 
 
 def main(opt):
@@ -87,7 +128,7 @@ def main(opt):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     logging.info(f"Device: {device}")
 
-    model = EAST(weights=opt.pretrained)
+    model = EAST()
     model.to(device)
 
     train(opt, model, device)

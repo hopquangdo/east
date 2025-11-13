@@ -11,14 +11,12 @@ class DiceLoss(nn.Module):
         intersection = torch.sum(inputs * targets)
         denominator = torch.sum(inputs) + torch.sum(targets)
 
-        # calculate the dice loss
         dice_score = (2.0 * intersection + self.eps) / (denominator + self.eps)
         loss = 1 - dice_score
 
         return loss
 
 class BCEDiceLoss(nn.Module):
-    """Kết hợp BCE + Dice loss"""
     def __init__(self, alpha=0.5, eps=1e-6):
         super().__init__()
         self.alpha = alpha
@@ -58,7 +56,7 @@ class Loss(nn.Module):
     def __init__(self, weight_angle=10,alpha=0.5):
         super(Loss, self).__init__()
         self.weight_angle = weight_angle
-        self.cls_loss_fn  = BCEDiceLoss(alpha=alpha)
+        self.cls_loss_fn  = DiceLoss()
         self.geo_loss = GeoLoss()
 
     def forward(self, gt_score, pred_score, gt_geo, pred_geo, ignored_map):
