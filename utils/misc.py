@@ -277,7 +277,7 @@ def adjust_height(image, vertices, ratio=0.2):
     return image, new_vertices
 
 
-def rotate(image, vertices, angle_range=10):
+def rotate(image, vertices, angle_range=20):
     """Rotate image [-10, 10] degree to aug data
     Args:
         image         : PIL Image
@@ -376,7 +376,6 @@ def extract_vertices(lines):
         labels.append(label)
 
     return np.array(vertices), np.array(labels)
-
 
 def strip_optimizer(s, f="model_f16.pt"):
     x = torch.load(s, map_location=torch.device("cpu"))

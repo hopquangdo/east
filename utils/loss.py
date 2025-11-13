@@ -17,6 +17,22 @@ class DiceLoss(nn.Module):
 
         return loss
 
+class BCEDiceLoss(nn.Module):
+    """Kết hợp BCE + Dice loss"""
+    def __init__(self, alpha=0.5, eps=1e-6):
+        super().__init__()
+        self.alpha = alpha
+        self.eps = eps
+        self.bce = nn.BCEWithLogitsLoss()
+
+    def forward(self, inputs, targets):
+        bce_loss = self.bce(inputs, targets)
+
+        inputs_prob = torch.sigmoid(inputs)
+        intersection = torch.sum(inputs_prob * targets)
+        denominator = torch.sum(inputs_prob) + torch.sum(targets)
+        dice_loss = 1 - (2.0 * intersection + self.eps) / (denominator + self.eps)
+        return self.alpha * bce_loss + (1 - self.alpha) * dice_loss
 
 class GeoLoss:
     def __call__(self, gt_geo, pred_geo):
@@ -39,17 +55,17 @@ class GeoLoss:
 
 
 class Loss(nn.Module):
-    def __init__(self, weight_angle=10):
+    def __init__(self, weight_angle=10,alpha=0.5):
         super(Loss, self).__init__()
         self.weight_angle = weight_angle
-        self.dice_loss = DiceLoss(eps=1e-5)
+        self.cls_loss_fn  = BCEDiceLoss(alpha=alpha)
         self.geo_loss = GeoLoss()
 
     def forward(self, gt_score, pred_score, gt_geo, pred_geo, ignored_map):
         if torch.sum(gt_score) < 1:
             return torch.sum(pred_score + pred_geo) * 0
 
-        cls_loss = self.dice_loss(pred_score * (1 - ignored_map), gt_score)
+        cls_loss = self.cls_loss_fn(pred_score * (1 - ignored_map), gt_score)
 
         iou_loss_map, angle_loss_map = self.geo_loss(gt_geo, pred_geo)
 

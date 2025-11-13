@@ -87,7 +87,7 @@ def main(opt):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     logging.info(f"Device: {device}")
 
-    model = EAST(cfg=opt.cfg, weights=opt.pretrained)
+    model = EAST(weights=opt.pretrained)
     model.to(device)
 
     train(opt, model, device)
@@ -95,11 +95,7 @@ def main(opt):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="EAST: An Efficient and Accurate Scene Text Detector")
-    parser.add_argument("--cfg", default="D", type=str, help="VGG backbone config | [A, B, D, E]")
     parser.add_argument("--data-path", default="data/ch4_train_images", help="Path to training images")
-    parser.add_argument(
-        "--pretrained", default="./weights/vgg16_bn-6c64b313.pth", type=str, help="Pretrained backbone path | None"
-    )
     parser.add_argument(
         "--checkpoint", default="./weights/model.ckpt", type=str, help="Continue the training from checkpoint"
     )

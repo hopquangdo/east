@@ -167,7 +167,6 @@ def detect_dataset(model, device, test_img_path, submit_path):
 
 def parse_opt():
     parser = argparse.ArgumentParser(description="EAST inference arguments")
-    parser.add_argument("--cfg", default="D", help="Configuration for backbone VGG (default D, [A, B, D, E)")
     parser.add_argument("--weights", default="weights/model.pt", help="Path to weight file (default: model.pt)")
     parser.add_argument("--input", type=str, default="data/ch4_test_images/img_10.jpg", help="Path to input image")
     parser.add_argument("--output", default="output.jpg", help="Path to save mask image")
@@ -180,7 +179,7 @@ if __name__ == "__main__":
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # Initialize and Load weights
-    model = EAST(cfg=opt.cfg).to(device)
+    model = EAST().to(device)
     model.load_state_dict(torch.load(opt.weights))
     model.float()
 

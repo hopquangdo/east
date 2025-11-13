@@ -1,119 +1,101 @@
 # EAST: An Efficient and Accurate Scene Text Detector
 
-![Downloads](https://img.shields.io/github/downloads/yakhyo/east-pytorch/total) [![GitHub Repository](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/yakhyo/east-pytorch)
+## Giới thiệu
+Re-implementation & **cải tiến** [EAST (CVPR 2017)](https://arxiv.org/abs/1704.03155).  
+Mục tiêu: **phát hiện văn bản tự nhiên** bằng mạng end-to-end **đơn giản, nhanh, chính xác**.
 
-<div align="center">
-  <img src="assets/output1.png" width="45%">
-  <img src="assets/output2.png" width="45%">
-</div>
+---
 
+## Kiến trúc tổng thể
 
-This is a PyTorch re-implementation of [EAST: An Efficient and Accurate Scene Text Detector](https://arxiv.org/pdf/1704.03155.pdf) (CVPR 2017).
+<p align="center">
+  <img src="assets/east.jpg" width="80%">
+</p>
 
+1. **Backbone** → trích xuất đa cấp  
+2. **Feature Merging** → upsample + skip connection  
+3. **Output** → **Score Map** + **Geometry Map (RBOX: d₁,d₂,d₃,d₄,θ)**
 
-## Table of Contents
+---
 
-- [Project Description](#project-description)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Contributing](#contributing)
-- [License](#license)
+## Cải tiến chính
 
-## Project Description
+| Thành phần       | Gốc (Paper)     | **Bản này**         |
+|------------------|-----------------|---------------------|
+| **Backbone**     | PVANet          | **ResNet-50** (pretrained) |
+| **Loss (Score)** | Balanced BCE    | **Dice Loss** (tối ưu IoU) |
 
-The training results of the EAST model with 600 epochs on the **ICDAR2015** dataset are summarized below:
+---
 
-| Model            | Loss     | Recall | Precision | F-score |
-|------------------|----------|--------|-----------|---------|
-| Original         | CE       | 72.75  | 80.46     | 76.41   |
-| **Re-Implement** | **Dice** | **81.27** | **80.61** | **80.93** |
+## Loss Functions
 
-## Installation
+### 1. **Gốc (Balanced Binary Cross Entropy + Geometry)**
 
-To set up the project, run the following commands:
+$$
+\mathcal{L}_{cls} = -\frac{1}{N}\sum_{i\in\mathcal{Y}^*}\Big[\beta y_i\log\hat{y}_i + (1-\beta)(1-y_i)\log(1-\hat{y}_i)\Big]
+$$
 
-```bash
-git clone https://github.com/yakhyo/east-pytorch.git
-cd east-pytorch 
-pip install -r requirements.txt
-```
+ **Trong đó:**
+- `i` — chỉ số pixel trong ảnh đầu ra.  
+- `yᵢ ∈ {0,1}` — nhãn thật tại pixel `i` (`1` = text, `0` = background).  
+- `ŷᵢ` — xác suất dự đoán pixel `i` là text (đầu ra của sigmoid).  
+- `𝒴*` — tập tất cả pixel hợp lệ (loại bỏ vùng không chắc chắn hoặc bị mask).  
+- `N` — số lượng pixel hợp lệ trong batch (`|𝒴*|`).  
+- `β` — hệ số cân bằng giữa vùng dương và âm, tính theo:
+  $$ 
+  \beta = \frac{N_-}{N}
+  $$
+  trong đó `N₋` là số pixel nền (background).  
+  → Giúp tránh bias khi nền chiếm số lượng lớn hơn chữ.
 
-To download weights of trained EAST model: [Click to download](https://github.com/yakhyo/east-pytorch/releases/download/v0.0.1/model.pt)
+$$
+\mathcal{L}_{geo} = \frac{1}{N_+}\sum_{j\in\mathcal{Y}^*_+}\Big(\|\hat{R}_j - R^*_j\|_1 + 1 - \cos(\hat{\theta}_j - \theta^*_j)\Big)
+$$
 
-### Dataset:
+**Trong đó:**
+- `N₊` — số lượng pixel dương (thuộc vùng text).  
+- `𝒴*₊` — tập pixel dương hợp lệ.  
+- `R*ⱼ = (d₁*, d₂*, d₃*, d₄*)` — 4 khoảng cách từ pixel `j` tới 4 cạnh của hộp thật (top, right, bottom, left).  
+- `Ŕⱼ = (d̂₁, d̂₂, d̂₃, d̂₄)` — 4 khoảng cách dự đoán.  
+- `θ*ⱼ`, `θ̂ⱼ` — góc quay thật và góc quay dự đoán của bounding box.  
+- `‖Ŕⱼ - R*ⱼ‖₁` — sai số L1 giữa 4 cạnh.  
+- `1 - cos(θ̂ⱼ - θ*ⱼ)` — sai số góc quay.  
 
-- Download the dataset [here](https://rrc.cvc.uab.es/?ch=4&com=downloads) and place them as shown below:
-- Task 4.1: Text Localization (2015 edition)
+$$
+\mathcal{L} = \mathcal{L}_{cls} + 10 \cdot \mathcal{L}_{geo}
+$$
 
-```
-east-pytorch/
-├── assets
-├── evaluate
-├── east
-│   ├── models
-│   └── utils
-├── weights
-└── data
-    ├── ch4_test_gt
-    ├── ch4_test_images
-    ├── ch4_train_gt
-    └── ch4_train_images
-```
+> $\beta$: cân bằng pos/neg | Chỉ tính trên pixel hợp lệ
 
-## Usage
+---
 
-### Train:
+### 2. **Cải tiến (Dice + Geometry)**
 
-Pre-trained backbone's weight can be downloaded from [here](https://download.pytorch.org/models/vgg16_bn-6c64b313.pth)(VGG model backbone trained on ImageNet) and
-put it inside `weights` folder and run the code below to train the model.
+$$
+\mathcal{L}_{dice} = 1 - \frac{2\sum \hat{y}_i y_i + \epsilon}{\sum \hat{y}_i + \sum y_i + \epsilon}
+\quad\longrightarrow\quad
+\text{tối ưu IoU trực tiếp}
+$$
 
-Usage:
+$$
+\mathcal{L} = \mathcal{L}_{dice} + 10 \cdot \mathcal{L}_{geo}
+$$
 
-```bash
-usage: train.py [-h] [--cfg CFG] [--data-path DATA_PATH] [--pretrained PRETRAINED] [--checkpoint CHECKPOINT] [--save-dir SAVE_DIR]
-                [--batch-size BATCH_SIZE] [--learning-rate LEARNING_RATE] [--num-workers NUM_WORKERS] [--epochs EPOCHS]
+> **Không cần cân bằng** | **Ổn định với text nhỏ**
 
-```
+---
 
-Run below code to train:
-```bash
-python train.py
-```
+## Kết quả (ICDAR 2015, 600 epoch)
 
-### Inference:
+| Model       | Recall | Prec. | **F-score** |
+|-------------|--------|-------|-------------|
+| Original    | 72.75  | 80.46 | 76.41       |
+| **Ours**    | **80.07** | **75.2** | **77.87** |
 
-Usage of `detect.py`:
+---
 
-```bash
-usage: detect.py [-h] [--cfg CFG] [--weights WEIGHTS] [--input INPUT] [--output OUTPUT]
-```
+## Tham khảo
+- [EAST Paper](https://arxiv.org/abs/1704.03155)  
+- Code tham khảo: [yakhyo/east-pytorch](https://github.com/yakhyo/east-pytorch)
 
-Run below code for model inference:
-```bash
-python detect.py --weights weights/model.pt --input [input_image] --output [output_file_name]
-```
-
-### Model Architecture
-<div align="center">
-  <img src="assets/east.jpg" alt="EAST Detector">
-</div>
-
-
-### Evaluation and Inference:
-
-1. The evaluation scripts are from [ICDAR Offline](https://rrc.cvc.uab.es/?ch=4&com=mymethods&task=1) evaluation and
-   have been modified to run successfully with Python 3.8.
-2. Change the `evaluate/gt.zip` if you test on other datasets.
-3. Modify the parameters in `east/tools/eval.py` and run:
-
-## Contributing
-
-If you find any issues within this code, feel free to create PR or issue.
-
-
-## License
-
-The project is licensed under the [MIT license](https://opensource.org/license/mit/).
-
-## Reference
-1. Some part of the code refers to https://github.com/SakuraRiven/EAST.
+---
