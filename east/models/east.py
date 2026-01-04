@@ -9,7 +9,7 @@ from torchvision.models import resnet50, ResNet50_Weights
 
 class Conv(nn.Module):
     """Standard Conv + BN + ReLU block"""
-
+    
     def __init__(
         self,
         in_channels: int,
@@ -94,9 +94,8 @@ class FeatureExtractor(nn.Module):
 
 
 class FPN(nn.Module):
-    def __init__(self, in_channels_list, out_channels=128):
+    def __init__(self, in_channels_list=[64, 128, 256, 512], out_channels=128):
         super().__init__()
-        # in_channels_list = [64, 128, 256, 512] từ FeatureExtractor
         self.lateral_convs = nn.ModuleList([
             nn.Conv2d(in_c, out_channels, kernel_size=1) 
             for in_c in in_channels_list
@@ -107,16 +106,13 @@ class FPN(nn.Module):
         ])
 
     def forward(self, features):
-        # features = [f1, f2, f3, f4] từ nhỏ đến lớn
         f1, f2, f3, f4 = features
 
-        # Lateral connections
         lat1 = self.lateral_convs[0](f1)  # 64  → 128
         lat2 = self.lateral_convs[1](f2)  # 128 → 128
         lat3 = self.lateral_convs[2](f3)  # 256 → 128
         lat4 = self.lateral_convs[3](f4)  # 512 → 128
 
-        # Top-down pathway
         p4 = lat4
         p3 = self.smooth_convs[2](lat3 + F.interpolate(p4, size=lat3.shape[2:], mode='nearest'))
         p2 = self.smooth_convs[1](lat2 + F.interpolate(p3, size=lat2.shape[2:], mode='nearest'))

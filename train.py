@@ -141,10 +141,10 @@ if __name__ == "__main__":
         "--checkpoint", default="./weights/model.ckpt", type=str, help="Continue the training from checkpoint"
     )
     parser.add_argument("--save-dir", default="./weights", help="Path to saving weights")
-    parser.add_argument("--batch-size", default=20, type=int, help="Batch size")
-    parser.add_argument("--learning-rate", default=1e-3, type=float, help="Learning rate")
+    parser.add_argument("--batch-size", default=32, type=int, help="Batch size")
+    parser.add_argument("--learning-rate", default=1.6e-3, type=float, help="Learning rate")
     parser.add_argument("--num-workers", default=8, type=int, help="Number of workers")
-    parser.add_argument("--epochs", default=600, type=int, help="Number of epochs")
+    parser.add_argument("--epochs", default=1000, type=int, help="Number of epochs")
     args = parser.parse_args()
 
     main(args)

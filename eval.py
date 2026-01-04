@@ -26,7 +26,7 @@ def eval_model(model_path, test_img_path, submit_path, save_flag=True):
     res = subprocess.getoutput("zip -q submit.zip *.txt")
     res = subprocess.getoutput("mv submit.zip ../")
     os.chdir("../")
-    res = subprocess.getoutput("python ./evaluate/script.py –g=./evaluate/gt.zip –s=./submit.zip")
+    res = subprocess.getoutput("python ./evaluate/script.py -g=./evaluate/gt.zip -s=./submit.zip")
     print(res)
     os.remove("./submit.zip")
     print("eval time is {}".format(time.time() - start_time))
